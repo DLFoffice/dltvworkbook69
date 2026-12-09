@@ -42,8 +42,19 @@
   const thShort = ymd => thDate(ymd, { day: 'numeric', month: 'short', year: '2-digit' });
   function thDateTime(iso) {
     if (!iso) return '–';
-    const d = new Date(iso.length <= 19 ? iso + '+07:00' : iso);
+    iso = String(iso).trim().replace(' ', 'T');
+    const d = new Date(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(iso) ? iso + '+07:00' : iso);
+    if (isNaN(d)) return iso;
     return d.toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' น.';
+  }
+  /** แสดงเบอร์โทรแบบอ่านง่าย และเติม 0 ถ้าหายไป: 0998024847 → 099-802-4847 */
+  function fmtPhone(v) {
+    let p = String(v == null ? '' : v).replace(/[^0-9]/g, '');
+    if (/^[1-9]\d{7,8}$/.test(p)) p = '0' + p;
+    if (/^0[689]\d{8}$/.test(p)) return p.replace(/^(\d{3})(\d{3})(\d{4})$/, '$1-$2-$3');
+    if (/^02\d{7}$/.test(p)) return p.replace(/^(\d{2})(\d{3})(\d{4})$/, '$1-$2-$3');
+    if (/^0\d{8}$/.test(p)) return p.replace(/^(\d{3})(\d{3})(\d{3})$/, '$1-$2-$3');
+    return String(v == null ? '' : v);
   }
   const daysBetween = (a, b) => Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000);
   const nowIso = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 19);
@@ -98,7 +109,7 @@
   const ic = (name, cls) => `<svg class="ic ${cls || ''}" viewBox="0 0 24 24" aria-hidden="true">${P[name] || ''}</svg>`;
 
   window.U = {
-    GRADES, GRADE_FULL, STATUS, REGIONS, esc, n, sum, pct, thDate, thShort, thDateTime, daysBetween, nowIso, todayYmd,
+    GRADES, GRADE_FULL, STATUS, REGIONS, esc, n, sum, pct, fmtPhone, thDate, thShort, thDateTime, daysBetween, nowIso, todayYmd,
     allocSets, shortage, statusOf, statusDetail, badge, provinceOf, regionOf, ic
   };
 })();

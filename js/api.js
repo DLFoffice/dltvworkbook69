@@ -2,7 +2,10 @@
 (function () {
   const cfg = window.APP_CONFIG || {};
   const API = (cfg.API_URL || '').trim();
-  const DEMO = !API;
+  const SB_URL = (cfg.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const SB_KEY = (cfg.SUPABASE_KEY || '').trim();
+  const MODE = SB_URL && SB_KEY ? 'supabase' : API ? 'gas' : 'demo';
+  const DEMO = MODE === 'demo';
   const { todayYmd, nowIso, allocSets, shortage, sum } = window.U;
 
   /* ---------------- GAS ---------------- */
@@ -22,6 +25,29 @@
     if (!data.ok) throw new Error(data.error || 'ดำเนินการไม่สำเร็จ');
     return data;
   }
+
+  /* ---------------- SUPABASE (เรียกฟังก์ชัน RPC ผ่าน REST) ---------------- */
+  async function rpc(fn, args) {
+    const headers = { apikey: SB_KEY, 'Content-Type': 'application/json' };
+    // คีย์แบบเก่า (JWT) ต้องส่งใน Authorization ด้วย; คีย์ใหม่ sb_publishable_ ส่งเฉพาะ apikey
+    if (SB_KEY.startsWith('eyJ')) headers.Authorization = 'Bearer ' + SB_KEY;
+    let res;
+    try {
+      res = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, { method: 'POST', headers, body: JSON.stringify(args || {}) });
+    } catch (e) {
+      throw new Error('เชื่อมต่อ Supabase ไม่ได้ (โปรเจกต์อาจถูกพักการทำงาน หรือ SUPABASE_URL ไม่ถูกต้อง)');
+    }
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error((data && (data.message || data.hint)) || ('Supabase ตอบกลับผิดพลาด (' + res.status + ')'));
+    return data;
+  }
+  const Supa = {
+    init: () => rpc('get_init'),
+    area: id => rpc('get_area', { p_id: id }),
+    receive: body => rpc('submit_receipt', { p: body }),
+    admin: key => rpc('admin_overview', { p_key: key }),
+    cancel: b => rpc('admin_cancel', { p_key: b.adminKey, p_area_id: b.areaId })
+  };
 
   /* ---------------- DEMO ---------------- */
   let demoData = null;
@@ -72,9 +98,11 @@
       const sh = shortage(allocSets(a), b.received);
       const shortTotal = sh ? sum(sh.map(v => Math.max(v, 0))) : 0;
       const list = demoReceipts();
+      const prev = list.find(r => r.area_id === a.area_id && r.active);
       list.forEach(r => { if (r.area_id === a.area_id) r.active = false; });
       const rec = {
-        receipt_id: Math.random().toString(16).slice(2, 10).toUpperCase(),
+        receipt_id: prev ? prev.receipt_id : Math.random().toString(16).slice(2, 10).toUpperCase(),
+        action: prev ? 'แก้ไข' : 'บันทึก', edit_count: prev ? (prev.edit_count || 0) + 1 : 0, logged_at: nowIso(),
         area_id: a.area_id, area_name: a.name, submitted_at: nowIso(),
         receive_date: b.receiveDate, receiver_name: b.receiverName, position: b.position, phone: b.phone,
         received: b.received.map(Number), short_total: shortTotal,
@@ -84,7 +112,7 @@
       };
       list.push(rec);
       demoSave(list);
-      return { receipt: rec };
+      return { receipt: rec, edited: !!prev };
     },
     async admin(key) {
       if (key !== DEMO_ADMIN) throw new Error('รหัสผ่านผู้ดูแลไม่ถูกต้อง');
@@ -112,5 +140,5 @@
     cancel: body => gasPost(Object.assign({ action: 'cancel' }, body))
   };
 
-  window.Api = Object.assign({ isDemo: DEMO }, DEMO ? Demo : Live);
+  window.Api = Object.assign({ isDemo: DEMO, mode: MODE }, { demo: Demo, gas: Live, supabase: Supa }[MODE]);
 })();

@@ -1,7 +1,10 @@
 # ระบบติดตามการส่งมอบสมุดใบงาน DLTV (ภาคเรียนที่ 2/2569)
 
 - **Frontend**: เว็บไฟล์ล้วน (HTML/CSS/JS) วางบน GitHub Pages
-- **Backend**: Google Apps Script + Google Sheets
+- **Backend**: เลือกได้ 2 แบบ
+  - **Supabase (แนะนำ เร็วกว่ามาก)**: ฐานข้อมูล Postgres เรียกผ่านฟังก์ชัน RPC → ดูหัวข้อ "ติดตั้งแบบ Supabase"
+  - Google Apps Script + Google Sheets → ดูหัวข้อ "ติดตั้งแบบ Google Apps Script"
+  สลับระหว่างสองแบบได้ใน `js/config.js`
 
 ข้อมูลตั้งต้นมาจากไฟล์ `01_รวมข้อมูลการจัดสรรใบงาน_2-69_แก้ไขตรวจสอบ_Final_v.3.xlsx`
 มีหน่วยรับ 197 หน่วย ได้แก่ สพป. 180 เขต, กก.ตชด. 16 กองกำกับการ และ รร.วังไกลกังวลฯ
@@ -37,12 +40,76 @@ js/config.js          ← ใส่ URL ของ Apps Script ที่นี่
 js/api.js  js/app.js (หน้าตรวจรับ)  js/admin.js (หน้า Admin)  js/pdf.js  js/util.js  js/router.js
 assets/               โลโก้, ฟอนต์ Sarabun, html2pdf
 data/demo.json        ข้อมูลสำหรับโหมดทดลอง (เมื่อยังไม่ใส่ API_URL)
+supabase/*.sql        โครงสร้างฐานข้อมูลและข้อมูลตั้งต้นสำหรับ Supabase
 gas/Code.gs           โค้ด Backend สำหรับ Apps Script
 seed/seed_data.xlsx   ข้อมูลตั้งต้น (แผ่น Areas, Schools) สำหรับ Google Sheets
 tools/build_seed.py   สคริปต์สร้าง seed จากไฟล์ Excel ต้นฉบับ
+tools/build_supabase_seed.py  สร้างไฟล์ SQL ข้อมูลตั้งต้นจาก seed_data.xlsx
 ```
 
-## ขั้นตอนติดตั้ง
+## ติดตั้งแบบ Supabase (แนะนำ)
+
+### 1) สร้างฐานข้อมูล
+1. สมัครหรือเข้าสู่ระบบ https://supabase.com แล้วกด **New project** (เลือก Region: Singapore จะใกล้ไทยที่สุด)
+2. เมนู **SQL Editor** → New query แล้วรันไฟล์ในโฟลเดอร์ `supabase/` ตามลำดับ
+   (เปิดไฟล์ คัดลอกทั้งหมด วาง แล้วกด **Run** ทีละไฟล์)
+   1. `01_schema.sql` สร้างตาราง ความปลอดภัย และฟังก์ชัน
+   2. `02_seed_areas.sql` นำเข้าหน่วยรับ 197 หน่วย
+   3. `03_seed_schools_01.sql` ถึง `03_seed_schools_17.sql` นำเข้าโรงเรียน 7,609 แห่ง
+      (แบ่งเป็นไฟล์ละประมาณ 100 KB เพราะ SQL Editor บันทึก query ขนาดใหญ่ไม่ได้ และจะขึ้นข้อความ
+      "request entity too large") แนะนำให้เปิด New query ใหม่ทุกไฟล์
+   ทุกไฟล์รันซ้ำได้ ข้อมูลไม่ซ้ำ และไม่ลบการตรวจรับที่บันทึกไว้
+3. ตรวจสอบโดยรันคำสั่งนี้ ต้องได้ `197 | 7609`
+   ```sql
+   select (select count(*) from areas), (select count(*) from schools);
+   ```
+
+### 2) ตั้งค่า
+แก้ค่าในตาราง `settings` ได้จาก **Table Editor** หรือใช้ SQL
+```sql
+update settings set value = '2026-11-30' where key = 'DUE_DATE';     -- วันครบกำหนดส่งมอบ (ค.ศ.)
+update settings set value = 'ADmin'      where key = 'ADMIN_KEY';    -- รหัสผ่านหน้า Admin
+update settings set value = 'TRUE'       where key = 'REQUIRE_PIN';  -- TRUE/FALSE
+update areas set due_date = '2026-12-10' where area_id = 'OBEC050'; -- (ถ้ามี) กำหนดส่งเฉพาะหน่วย
+```
+ดูรหัสยืนยัน 6 หลักของแต่ละหน่วย (ระบบสุ่มให้ตอนนำเข้า) ได้ที่หน้า Admin → ติ๊ก "แสดงรหัสยืนยัน" หรือใช้ SQL
+`select area_id, name, pin from areas order by sort_order;`
+
+### 3) เชื่อมหน้าเว็บ
+1. Supabase Dashboard → **Project Settings → API Keys** แล้วคัดลอก
+   - **Project URL** (เช่น `https://abcd1234.supabase.co`)
+   - **Publishable key** (`sb_publishable_...`) หรือ anon key แบบเดิม (`eyJ...`) ก็ได้
+2. แก้ `js/config.js`
+   ```js
+   SUPABASE_URL: 'https://abcd1234.supabase.co',
+   SUPABASE_KEY: 'sb_publishable_xxxxxxxx',
+   ```
+3. อัปโหลดขึ้น GitHub Pages ตามหัวข้อ "Frontend — GitHub Pages" ด้านล่าง
+
+**อย่าใส่ secret key หรือ service_role key ในหน้าเว็บเด็ดขาด** ใช้เฉพาะ publishable key หรือ anon key
+
+### ความปลอดภัยของแบบ Supabase
+- ทุกตารางเปิด Row Level Security และไม่มีสิทธิ์ให้ผู้ใช้ทั่วไป ใครถือ publishable key ก็อ่านหรือแก้ตารางตรงๆ ไม่ได้
+- หน้าเว็บเรียกได้เฉพาะ 5 ฟังก์ชัน: `get_init`, `get_area`, `submit_receipt`, `admin_overview`, `admin_cancel`
+  รหัสยืนยันและรหัสผ่าน Admin ตรวจในฐานข้อมูล และถ้ารหัสผิดระบบจะหน่วงเวลาตอบกลับเพื่อชะลอการเดารหัส
+- รหัสยืนยัน (pin) ไม่ได้อยู่ในไฟล์ใดใน repository เพราะระบบสุ่มขึ้นในฐานข้อมูล
+
+### ข้อควรรู้เรื่องแพ็กเกจฟรี
+- โปรเจกต์ฟรีจะถูกพัก (pause) ถ้าแทบไม่มีการใช้งานเป็นเวลา 1 สัปดาห์ แต่ข้อมูลไม่หาย กด **Resume project** ใน Dashboard ได้
+- ช่วงที่เขตเข้ามาตรวจรับมีการใช้งานทุกวัน จึงไม่น่าถูกพัก ถ้าต้องการให้เปิดตลอดให้ใช้แพ็กเกจ Pro
+
+### คำสั่ง SQL ที่ใช้บ่อย
+```sql
+-- หน่วยที่ยังไม่รับ
+select a.area_id, a.name, a.phone from areas a
+where not exists (select 1 from receipts r where r.area_id = a.area_id and r.active) order by a.sort_order;
+-- ใบรับที่ใช้งานอยู่ทั้งหมด
+select * from receipts where active order by submitted_at desc;
+```
+
+---
+
+## ติดตั้งแบบ Google Apps Script
 
 ### 1) Backend — Google Sheets + Apps Script
 1. อัปโหลด `seed/seed_data.xlsx` ขึ้น Google Drive แล้วเปิดด้วย Google Sheets
@@ -79,19 +146,23 @@ tools/build_seed.py   สคริปต์สร้าง seed จากไฟ�
 ถ้ายังไม่ใส่ `API_URL` เว็บจะทำงานใน **โหมดทดลอง** ด้วย `data/demo.json` และเก็บการบันทึกไว้ในเบราว์เซอร์เท่านั้น
 เมื่อใช้งานจริงแล้วจะลบ `data/demo.json` ออกก็ได้
 
-## อัปเกรดจากเวอร์ชันแรก (ถ้าติดตั้งไว้แล้ว)
-1. วาง `gas/Code.gs` ใหม่ทับของเดิม แล้วรัน `setup()` อีกครั้ง
-   setup จะเพิ่มคอลัมน์ `recv_p1`–`recv_p6` และ `short_total` ในแผ่น Receipts โดยไม่ลบข้อมูลเดิม
-2. ในแผ่น Settings ให้แก้ค่า `ADMIN_KEY` เป็น `ADmin` (setup ไม่เขียนทับรหัสที่ตั้งไว้แล้ว)
-3. Deploy → Manage deployments → Edit → Version: **New version**
-4. อัปโหลดไฟล์ frontend ชุดใหม่ทั้งหมดขึ้น GitHub โดยคงค่า `API_URL` เดิมใน `js/config.js` ไว้
+## อัปเดตโค้ด GAS (ทุกครั้งที่ได้ Code.gs ใหม่)
+1. วาง `gas/Code.gs` ใหม่ทับของเดิม แล้วกด **บันทึก**
+2. เลือกฟังก์ชัน `setup` แล้วกด **Run** ระบบจะทำสิ่งต่อไปนี้ให้เอง โดยไม่ลบข้อมูล
+   - ตั้ง timezone ของไฟล์ชีตเป็น Asia/Bangkok
+   - จัดแผ่น **Receipts** ใหม่ให้เหลือ **1 แถวต่อ 1 หน่วยรับ** (ข้อมูลล่าสุด)
+   - ย้ายทุกแถวเดิมไปเก็บไว้ในแผ่น **ReceiptLog** เพื่อใช้ดูประวัติ
+   - แก้ข้อมูลเดิมที่เวลาเพี้ยน และเติม 0 หน้าเบอร์โทรที่หายไป
+3. Deploy → Manage deployments → Edit (ไอคอนดินสอ) → Version: **New version** → Deploy
+4. อัปโหลดไฟล์หน้าเว็บชุดใหม่ขึ้น GitHub โดยคงค่า `API_URL` เดิมใน `js/config.js` ไว้
+5. แนะนำเพิ่มเติม: Apps Script → ⚙ Project Settings → Time zone เลือก **(GMT+07:00) Bangkok**
 
-## ข้อมูลที่บันทึก (แผ่นงาน Receipts)
-`receipt_id, area_id, area_name, submitted_at, receive_date, receiver_name, position, phone,
-complete (ครบ/ไม่ครบ), missing_codes (รหัสโรงเรียนที่ไม่ครบ), note, due_date, timing (ตามกำหนด/ล่าช้า), active,
-recv_p1…recv_p6 (ชุดที่ได้รับจริงรายชั้น), short_total (ชุดที่ขาดรวม)`
-
-การบันทึกซ้ำจะไม่ลบแถวเดิม ระบบเพียงเปลี่ยน `active` ของแถวเดิมเป็น `FALSE` ข้อมูลทุกครั้งจึงตรวจย้อนหลังได้
+## ข้อมูลที่บันทึก
+- **Receipts**: ผลการตรวจรับล่าสุด หน่วยละ 1 แถว ถ้าเขตกดแก้ไขแล้วบันทึกใหม่ ระบบจะเขียนทับแถวเดิม ไม่เพิ่มแถวใหม่
+  คอลัมน์: `receipt_id, area_id, area_name, submitted_at, receive_date, receiver_name, position, phone, complete,
+  missing_codes, note, due_date, timing, recv_p1…recv_p6, short_total, first_submitted_at, edit_count`
+  ทุกช่องเก็บเป็นข้อความ เวลาจึงเป็นเวลาไทยที่ถูกต้อง และเบอร์โทรมี 0 ข้างหน้าครบ
+- **ReceiptLog**: ประวัติทุกครั้งที่มีการบันทึก แก้ไข หรือยกเลิก (คอลัมน์ `logged_at`, `action` + ข้อมูลทั้งหมด) ไว้ตรวจย้อนหลัง
 
 ## รหัสหน่วยรับ
 - `OBEC001`–`OBEC180` = สพป. ตามลำดับในแผ่น "01 สรุปรายเขต สพฐ"
@@ -102,6 +173,7 @@ recv_p1…recv_p6 (ชุดที่ได้รับจริงรายช�
 ```bash
 pip install openpyxl
 python3 tools/build_seed.py "ไฟล์ต้นฉบับ.xlsx"
+python3 tools/build_supabase_seed.py      # ถ้าใช้ Supabase
 ```
 
 ## หมายเหตุ

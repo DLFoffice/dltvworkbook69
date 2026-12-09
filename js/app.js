@@ -1,7 +1,7 @@
 /* หน้าสาธารณะ: ค้นหาหน่วยรับ (#/) และหน้าตรวจรับรายหน่วย (#/area/<id>) */
 (function () {
   const U = window.U;
-  const { esc, n, sum, pct, thDate, thShort, thDateTime, GRADES, GRADE_FULL, STATUS, statusOf, statusDetail, badge, daysBetween, allocSets, shortage, provinceOf, ic } = U;
+  const { esc, n, sum, pct, fmtPhone, thDate, thShort, thDateTime, GRADES, GRADE_FULL, STATUS, statusOf, statusDetail, badge, daysBetween, allocSets, shortage, provinceOf, ic } = U;
   const $app = document.getElementById('app');
 
   const App = window.App = {
@@ -23,6 +23,37 @@
     async loadInit(force) {
       if (!App.state.init || force) App.state.init = await Api.init();
       return App.state.init;
+    },
+    /** กล่องข้อความกลางจอ: tone = ok | late | err | ask | wait */
+    modal({ tone = 'ask', icon, title, lead, body = '', actions = [], dismiss = true }) {
+      App.closeModal();
+      const back = document.createElement('div');
+      back.className = 'modal-back';
+      back.innerHTML = `<div class="modal ${tone}" role="dialog" aria-modal="true" aria-labelledby="m-title">
+        <div class="modal-top">${tone === 'wait' ? '<div class="spinner"></div>' : `<div class="modal-icon">${ic(icon || 'check')}</div>`}
+          <h3 id="m-title">${title}</h3>${lead ? `<p class="lead">${lead}</p>` : ''}</div>
+        ${body ? `<div class="modal-body">${body}</div>` : ''}
+        ${actions.length ? `<div class="modal-actions">${actions.map((a, i) => `<button class="btn ${a.cls || ''}" data-i="${i}">${a.label}</button>`).join('')}</div>` : '<div style="height:18px"></div>'}
+      </div>`;
+      document.body.appendChild(back);
+      document.body.style.overflow = 'hidden';
+      back.querySelectorAll('[data-i]').forEach(b => b.onclick = () => {
+        const a = actions[b.dataset.i];
+        if (a.keepOpen) a.onClick && a.onClick(b); else { App.closeModal(); a.onClick && a.onClick(b); }
+      });
+      if (dismiss) {
+        back.onclick = e => { if (e.target === back) App.closeModal(); };
+        App._esc = e => { if (e.key === 'Escape') App.closeModal(); };
+        document.addEventListener('keydown', App._esc);
+      }
+      const f = back.querySelector('.modal-actions .btn:last-child');
+      if (f) f.focus();
+      return back;
+    },
+    closeModal() {
+      document.querySelectorAll('.modal-back').forEach(m => m.remove());
+      document.body.style.overflow = '';
+      if (App._esc) { document.removeEventListener('keydown', App._esc); App._esc = null; }
     },
     async busy(btn, label, fn) {
       const html = btn.innerHTML;
@@ -150,7 +181,7 @@
       <section class="hero area-hero"><div class="wrap hero-in">
         <a href="#/" class="back">${ic('arrow')} กลับไปหน้าค้นหา</a>
         <h1>${esc(a.name)}</h1>
-        <div class="meta"><span>${ic('shield')}${esc(a.type)}</span><span>${ic('pin')}${esc(a.address || '–')}</span>${a.phone ? `<span>${ic('phone')}${esc(a.phone)}</span>` : ''}</div>
+        <div class="meta"><span>${ic('shield')}${esc(a.type)}</span><span>${ic('pin')}${esc(a.address || '–')}</span>${a.phone ? `<span>${ic('phone')}${esc(fmtPhone(a.phone))}</span>` : ''}</div>
         <div class="status-line">${U.badge(st)}<span class="muted">${statusDetail(Object.assign({}, a, { receipt }), today)}</span><span class="spacer"></span>
           <button class="btn gold" id="pdf">${ic('download')} ${receipt ? 'ดาวน์โหลดใบตรวจรับ (PDF)' : 'ดาวน์โหลดใบรายการ (PDF)'}</button></div>
       </div></section>
@@ -166,10 +197,10 @@
         ${!view.editing ? `<details class="fold card" style="padding:0">
           <summary>${ic('chevron', 'chev')} รายชื่อโรงเรียนในสังกัดที่ได้รับสมุดใบงาน (${n(schools.length)} โรงเรียน)</summary>
           <div class="fold-body">${schoolsTable(schools, receipt ? missing : null, false)}</div></details>` : ''}
-        ${history.length ? `<div class="card"><div class="card-h"><h2>ประวัติการบันทึก</h2></div><ul class="timeline">
+        ${history.length ? `<div class="card"><div class="card-h"><h2>ประวัติการบันทึก</h2><span class="sub">ข้อมูลล่าสุดใช้แทนครั้งก่อนหน้า</span></div><ul class="timeline">
           ${history.map(h => `<li><span class="dot ${h.active ? 'on' : ''}"></span><div>
-            <b>${esc(h.receiver_name)}</b> <span class="muted">(${esc(h.position)})</span> รับวันที่ ${thDate(h.receive_date)} · ${esc(h.timing)} · ${esc(h.complete)}
-            <div class="muted small">บันทึกเมื่อ ${thDateTime(h.submitted_at)} ${h.active ? '· <b style="color:var(--ok)">ฉบับที่ใช้อยู่</b>' : '· ถูกแทนที่ / ยกเลิกแล้ว'}</div></div></li>`).join('')}
+            <b>${esc(h.action || 'บันทึก')}</b> · ${esc(h.receiver_name)} <span class="muted">(${esc(h.position)})</span> · รับวันที่ ${thDate(h.receive_date)} · ${esc(h.timing)} · ${esc(h.complete)}
+            <div class="muted small">เมื่อ ${thDateTime(h.logged_at || h.submitted_at)} ${h.active ? '· <b style="color:var(--ok)">ข้อมูลที่ใช้อยู่</b>' : ''}</div></div></li>`).join('')}
         </ul></div>` : ''}
       </div>`;
 
@@ -186,15 +217,15 @@
     return `<div class="result ${late ? 'late' : ''}">
       <div class="result-h"><div class="big">${ic(late ? 'clock' : 'check')}</div>
         <div><h2>ตรวจรับแล้ว ${late ? '(ล่าช้า)' : '(ตามกำหนด)'}</h2>
-          <div class="muted">รับเมื่อ ${thDate(r.receive_date)}${late ? ` · ช้ากว่ากำหนด ${daysBetween(r.due_date || a.due_date, r.receive_date)} วัน` : ''} · เลขอ้างอิง ${esc(r.receipt_id)}</div></div>
+          <div class="muted">รับเมื่อ ${thDate(r.receive_date)}${late ? ` · ช้ากว่ากำหนด ${daysBetween(r.due_date || a.due_date, r.receive_date)} วัน` : ''} · เลขอ้างอิง ${esc(r.receipt_id)}${r.edit_count ? ` · แก้ไขแล้ว ${r.edit_count} ครั้ง` : ''}</div></div>
         <span class="spacer"></span><button class="btn ghost" id="edit">${ic('edit')} แก้ไข / บันทึกใหม่</button></div>
       <div class="kv">
         <div><span>ผู้ตรวจรับ</span><b>${esc(r.receiver_name)}</b></div>
         <div><span>ตำแหน่ง</span><b>${esc(r.position)}</b></div>
-        <div><span>โทรศัพท์</span><b>${esc(r.phone)}</b></div>
+        <div><span>โทรศัพท์</span><b>${esc(fmtPhone(r.phone))}</b></div>
         <div><span>ผลการตรวจนับ</span><b style="color:${r.complete === 'ครบ' ? 'var(--ok)' : 'var(--over)'}">${esc(r.complete)}${shortTotal ? ` · ขาด ${n(shortTotal)} ชุด` : ''}${r.missing_codes.length ? ` · ${r.missing_codes.length} โรงเรียนไม่ครบ` : ''}</b></div>
         <div><span>หมายเหตุ</span><b>${esc(r.note || '–')}</b></div>
-        <div><span>บันทึกในระบบ</span><b style="font-weight:400">${thDateTime(r.submitted_at)}</b></div>
+        <div><span>${r.edit_count ? 'แก้ไขล่าสุด' : 'บันทึกในระบบ'}</span><b style="font-weight:400">${thDateTime(r.submitted_at)}</b></div>
       </div>
       ${setsTable(allocSets(a), r.received, a.b)}
     </div>`;
@@ -316,19 +347,73 @@
       if (!payload.receiveDate) p.push('วันที่รับ');
       else if (payload.receiveDate > d.today) p.push('วันที่รับต้องไม่เกินวันนี้');
       if (d.settings.requirePin && !payload.pin) p.push('รหัสยืนยันของหน่วยงาน');
-      if (p.length) { err.hidden = false; err.textContent = 'กรุณาตรวจสอบ: ' + p.join(', '); err.scrollIntoView({ block: 'center' }); return; }
+      if (p.length) {
+        err.hidden = false; err.textContent = 'กรุณาตรวจสอบ: ' + p.join(', ');
+        App.modal({ tone: 'err', icon: 'alert', title: 'ข้อมูลยังไม่ครบถ้วน', lead: 'กรุณาตรวจสอบรายการต่อไปนี้ก่อนบันทึก',
+          body: `<ul class="errs">${p.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`,
+          actions: [{ label: 'กลับไปแก้ไข', cls: '' }] });
+        return;
+      }
       err.hidden = true;
-      const btn = f.querySelector('#submit');
-      btn.disabled = true; btn.textContent = 'กำลังบันทึก…';
-      try {
-        await Api.receive(payload);
-        App.state.init = null;
-        App.toast('บันทึกการตรวจรับเรียบร้อยแล้ว', true);
-        await area(a.area_id);
-        window.scrollTo({ top: 0 });
-      } catch (ex) {
-        err.hidden = false; err.textContent = ex.message;
-        btn.disabled = false; btn.innerHTML = ic('check') + ' ยืนยันการตรวจรับ';
+
+      // ---- สรุปก่อนยืนยัน
+      const shortT = sum(alloc.map((v, i) => Math.max(v - payload.received[i], 0)));
+      const lateDays = payload.receiveDate > a.due_date ? daysBetween(a.due_date, payload.receiveDate) : 0;
+      const nMiss = payload.missingCodes.length;
+      const complete = !shortT && !nMiss;
+      const rows = [
+        ['หน่วยรับ', esc(a.name)],
+        ['วันที่รับ', thDate(payload.receiveDate)],
+        ['กำหนดส่งมอบ', thDate(a.due_date)],
+        ['การส่งมอบ', lateDays ? `<b class="t-late">ล่าช้า ${lateDays} วัน</b>` : '<b class="t-ok">ตามกำหนด</b>'],
+        ['ได้รับจริง', `${n(sum(payload.received))} / ${n(sum(alloc))} ชุด`],
+        ['ผลการตรวจนับ', complete ? '<b class="t-ok">ครบ</b>' : `<b class="t-bad">ไม่ครบ${shortT ? ' · ขาด ' + n(shortT) + ' ชุด' : ''}${nMiss ? ' · ' + nMiss + ' โรงเรียน' : ''}</b>`],
+        ['ผู้ตรวจรับ', `${esc(payload.receiverName)}<br><span style="font-weight:400">${esc(payload.position)} · ${esc(fmtPhone(payload.phone))}</span>`]
+      ];
+      const sumHtml = `<div class="sum-list">${rows.map(r => `<div><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}</div>`;
+      App.modal({
+        tone: 'ask', icon: 'file', title: d.receipt ? 'ยืนยันการแก้ไขการตรวจรับ' : 'ยืนยันการตรวจรับ',
+        lead: d.receipt ? 'ข้อมูลนี้จะบันทึกทับข้อมูลเดิมของหน่วยรับ (ประวัติเดิมยังเก็บไว้)' : 'กรุณาตรวจสอบข้อมูลให้ถูกต้องก่อนบันทึก',
+        body: sumHtml,
+        actions: [{ label: 'กลับไปแก้ไข', cls: 'ghost' }, { label: ic('check') + ' ยืนยันบันทึก', cls: 'gold', onClick: () => save() }]
+      });
+
+      async function save() {
+        const btn = f.querySelector('#submit');
+        btn.disabled = true;
+        App.modal({ tone: 'wait', title: 'กำลังบันทึกข้อมูล…', lead: 'กรุณารอสักครู่ และอย่าปิดหน้านี้', dismiss: false });
+        try {
+          const res = await Api.receive(payload);
+          const r = res.receipt;
+          App.state.init = null;
+          await area(a.area_id);
+          window.scrollTo({ top: 0 });
+          const late = r.timing === 'ล่าช้า';
+          const st = late ? 'late' : 'ontime';
+          App.modal({
+            tone: late ? 'late' : 'ok', icon: late ? 'clock' : 'check',
+            title: res.edited ? 'แก้ไขข้อมูลเรียบร้อยแล้ว' : 'บันทึกการตรวจรับเรียบร้อยแล้ว',
+            lead: `${esc(a.name)} · เลขอ้างอิง <b>${esc(r.receipt_id)}</b>`,
+            body: `<div class="big-status">${U.badge(st)}</div>
+              <p class="muted" style="text-align:center;margin:6px 0 0">${late ? `รับช้ากว่ากำหนด ${daysBetween(r.due_date || a.due_date, r.receive_date)} วัน (กำหนด ${thDate(r.due_date || a.due_date)})` : `รับภายในกำหนด ${thDate(r.due_date || a.due_date)}`}</p>
+              <div class="sum-list">
+                <div><span>วันที่รับ</span><b>${thDate(r.receive_date)}</b></div>
+                <div><span>ผลการตรวจนับ</span><b class="${r.complete === 'ครบ' ? 't-ok' : 't-bad'}">${esc(r.complete)}${r.short_total ? ' · ขาด ' + n(r.short_total) + ' ชุด' : ''}</b></div>
+                <div><span>ผู้ตรวจรับ</span><b>${esc(r.receiver_name)}</b></div>
+                <div><span>บันทึกเมื่อ</span><b style="font-weight:400">${thDateTime(r.submitted_at)}</b></div>
+              </div>`,
+            actions: [
+              { label: 'ปิด', cls: 'ghost' },
+              { label: ic('download') + ' ดาวน์โหลดใบตรวจรับ', cls: 'gold', keepOpen: true,
+                onClick: bt => App.busy(bt, 'กำลังสร้าง PDF…', async () => { await Pdf.receiptDoc(await Api.area(a.area_id)); App.closeModal(); }) }
+            ]
+          });
+        } catch (ex) {
+          btn.disabled = false;
+          App.modal({ tone: 'err', icon: 'alert', title: 'บันทึกไม่สำเร็จ', lead: esc(ex.message),
+            body: '<p class="muted small" style="text-align:center;margin:0">ข้อมูลที่กรอกไว้ยังอยู่ในฟอร์ม แก้ไขแล้วกดยืนยันอีกครั้งได้</p>',
+            actions: [{ label: 'กลับไปแก้ไข' }] });
+        }
       }
     };
   }

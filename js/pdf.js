@@ -1,6 +1,6 @@
 /* สร้างเอกสาร PDF (A4) ด้วย html2pdf: ประกอบหน้าทีละหน้า แล้วแปลงเป็น PDF */
 (function () {
-  const { esc, n, sum, thDate, thDateTime, GRADES, GRADE_FULL, STATUS, statusOf, daysBetween, allocSets, shortage } = window.U;
+  const { esc, n, sum, fmtPhone, thDate, thDateTime, GRADES, GRADE_FULL, STATUS, statusOf, daysBetween, allocSets, shortage } = window.U;
   const dmy = v => thDate(v, { day: 'numeric', month: 'short', year: '2-digit' });
   const SUBTITLE = 'สมุดใบงาน ระดับประถมศึกษาปีที่ 1–6 ภาคเรียนที่ 2 ปีการศึกษา 2569';
   const COLORS = {
@@ -101,7 +101,7 @@
       <div class="pdf-info">
         <div><span>หน่วยรับ:</span> <b>${esc(area.name)}</b></div>
         <div><span>ประเภท:</span> ${esc(area.type)}</div>
-        <div class="full"><span>ที่อยู่:</span> ${esc(area.address || '–')}${area.phone ? ` &nbsp; <span>โทร.</span> ${esc(area.phone)}` : ''}</div>
+        <div class="full"><span>ที่อยู่:</span> ${esc(area.address || '–')}${area.phone ? ` &nbsp; <span>โทร.</span> ${esc(fmtPhone(area.phone))}` : ''}</div>
         <div><span>จำนวนโรงเรียน:</span> <b>${n(schools.length)}</b> โรงเรียน</div>
         <div><span>กำหนดส่งมอบภายใน:</span> <b>${thDate(area.due_date)}</b></div>
         <div class="full"><span>สถานะ:</span> ${pill(st)}</div>
@@ -137,10 +137,10 @@
           <div><span style="color:#555">การส่งมอบ:</span> <b>${esc(receipt.timing)}</b>${lateDays}</div>
           <div><span style="color:#555">ผลการตรวจนับ:</span> <b>${esc(receipt.complete)}</b>${shortT ? ` · ขาด ${n(shortT)} ชุด` : ''}${receipt.missing_codes.length ? ` · ${receipt.missing_codes.length} โรงเรียนไม่ครบ` : ''}</div>
           <div><span style="color:#555">หมายเหตุ:</span> ${esc(receipt.note || '–')}</div>
-          <div style="margin-top:2mm;font-size:9pt;color:#555">เลขอ้างอิง ${esc(receipt.receipt_id)} · บันทึกในระบบ ${thDateTime(receipt.submitted_at)}</div>
+          <div style="margin-top:2mm;font-size:9pt;color:#555">เลขอ้างอิง ${esc(receipt.receipt_id)} · ${receipt.edit_count ? 'แก้ไขล่าสุด' : 'บันทึกในระบบ'} ${thDateTime(receipt.submitted_at)}</div>
         </div>
         <div class="box"><h4>ผู้ตรวจรับ</h4>
-          <div class="sig">ลงชื่อ ${dots}<br>( ${esc(receipt.receiver_name)} )<br>ตำแหน่ง ${esc(receipt.position)}<br>โทร. ${esc(receipt.phone)}</div>
+          <div class="sig">ลงชื่อ ${dots}<br>( ${esc(receipt.receiver_name)} )<br>ตำแหน่ง ${esc(receipt.position)}<br>โทร. ${esc(fmtPhone(receipt.phone))}</div>
         </div></div>`;
     } else {
       tail = `<div class="pdf-sign">
@@ -181,7 +181,7 @@
       const shortT = sh ? sum(sh.map(v => Math.max(v, 0))) : (r && r.short_total) || 0;
       return `<tr><td class="c">${i + 1}</td><td>${esc(a.name)}</td><td class="n">${n(a.school_count)}</td><td class="n">${n(sum(al))}</td>
         <td class="c">${dmy(a.due_date)}</td><td class="c">${r ? dmy(r.receive_date) : '–'}</td>
-        <td>${r && r.receiver_name ? esc(r.receiver_name) + ' / ' + esc(r.position) : ''}</td><td class="c">${r && r.phone ? esc(r.phone) : ''}</td>
+        <td>${r && r.receiver_name ? esc(r.receiver_name) + ' / ' + esc(r.position) : ''}</td><td class="c">${r && r.phone ? esc(fmtPhone(r.phone)) : ''}</td>
         <td class="n">${r && r.received ? n(sum(r.received)) : ''}</td><td class="c ${shortT ? 'red' : ''}">${r ? (shortT ? n(shortT) : '–') : ''}</td><td class="c">${pill(st, true)}</td></tr>`;
     });
     await render({

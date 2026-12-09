@@ -1,7 +1,7 @@
 /* หน้าผู้ดูแลระบบ (#/admin): ภาพรวมแบบ PM ว่าหน่วยใดรับแล้ว / ยังไม่รับ */
 (function () {
   const U = window.U;
-  const { esc, n, sum, pct, thDate, thShort, thDateTime, GRADES, GRADE_FULL, STATUS, REGIONS, statusOf, statusDetail, badge, daysBetween, allocSets, shortage, provinceOf, regionOf, ic } = U;
+  const { esc, n, sum, pct, fmtPhone, thDate, thShort, thDateTime, GRADES, GRADE_FULL, STATUS, REGIONS, statusOf, statusDetail, badge, daysBetween, allocSets, shortage, provinceOf, regionOf, ic } = U;
   const App = window.App;
   const $app = document.getElementById('app');
   const SKEY = 'dltv-admin-key';
@@ -169,7 +169,7 @@
             ${follow.length ? `<ul>${follow.slice(0, 8).map(a => `<li>
               <div class="nm"><a href="#/area/${encodeURIComponent(a.area_id)}">${esc(a.name)}</a>
                 <span>${a._st === 'overdue' ? `เลยกำหนด ${daysBetween(a.due_date, today)} วัน · ${n(a._alloc)} ชุด` : `ขาด ${n(a._short || 0)} ชุด${a.receipt.missing_codes.length ? ' · ' + a.receipt.missing_codes.length + ' โรงเรียน' : ''} · ${esc(a.receipt.receiver_name)}`}</span></div>
-              ${a.phone ? `<a class="btn ghost sm" href="tel:${esc(a.phone)}">${ic('phone')} ${esc(a.phone)}</a>` : ''}
+              ${a.phone ? `<a class="btn ghost sm" href="tel:${esc(a.phone)}">${ic('phone')} ${esc(fmtPhone(a.phone))}</a>` : ''}
               ${a._st === 'overdue' ? badge('overdue', true) : '<span class="badge st-late">ไม่ครบ</span>'}</li>`).join('')}</ul>
               ${follow.length > 8 ? `<div class="count-note">และอีก ${n(follow.length - 8)} หน่วย · ดูทั้งหมดในตารางด้านล่าง</div>` : ''}`
               : `<div class="empty">${ic('check')} ไม่มีหน่วยที่ต้องติดตาม</div>`}
@@ -226,7 +226,7 @@
           <td class="num">${n(a.school_count)}</td><td class="num">${n(a._alloc)}</td>
           <td class="nw">${thShort(a.due_date)}</td>
           <td class="nw">${r ? thShort(r.receive_date) : '<span class="muted">–</span>'}</td>
-          <td>${r ? `${esc(r.receiver_name)}<span class="sub">${esc(r.position)}</span><span class="sub">${ic('phone')} ${esc(r.phone)}</span>` : (a.phone ? `<span class="sub">สำนักงาน ${esc(a.phone)}</span>` : '<span class="muted">–</span>')}</td>
+          <td>${r ? `${esc(r.receiver_name)}<span class="sub">${esc(r.position)}</span><span class="sub">${ic('phone')} ${esc(fmtPhone(r.phone))}</span>` : (a.phone ? `<span class="sub">สำนักงาน ${esc(fmtPhone(a.phone))}</span>` : '<span class="muted">–</span>')}</td>
           <td class="num">${a._recv != null ? n(a._recv) : '–'}</td>
           <td class="num" style="${a._short ? 'color:var(--over);font-weight:700' : ''}">${a._short ? n(a._short) : '–'}</td>
           <td>${badge(a._st)}<span class="sub">${statusDetail(a, today)}</span></td>
@@ -255,7 +255,7 @@
     const lines = [head.map(q).join(',')].concat(rows.map(a => {
       const r = a.receipt || {};
       return [a.area_id, a.name, a.type, a._prov, a._reg, a.school_count, a._alloc, ...a.s, a.due_date, STATUS[a._st].label,
-        r.receive_date || '', r.timing || '', r.receiver_name || '', r.position || '', r.phone ? '\'' + r.phone : '',
+        r.receive_date || '', r.timing || '', r.receiver_name || '', r.position || '', r.phone ? '\'' + fmtPhone(r.phone) : '',
         ...(r.received || ['', '', '', '', '', '']), a._recv == null ? '' : a._recv, a._short == null ? '' : a._short,
         r.complete || '', (r.missing_codes || []).join(' '), r.note || ''].map(q).join(',');
     }));
