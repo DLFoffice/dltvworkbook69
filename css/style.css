@@ -290,6 +290,21 @@ details.fold > .fold-body { padding: 0 16px 16px; }
 .spinner { width: 56px; height: 56px; border-radius: 50%; border: 5px solid var(--navy-100); border-top-color: var(--navy); animation: spin .8s linear infinite; margin: 8px auto 16px; }
 
 /* ---------------- admin ---------------- */
+.acts { display: flex; gap: 4px 12px; flex-wrap: wrap; margin-top: 6px; }
+.act { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 2px 0; font-size: 13.5px; font-weight: 600; color: var(--navy); text-decoration: none; cursor: pointer; white-space: nowrap; }
+.act:hover { text-decoration: underline; }
+.act.danger { color: var(--over); }
+.act:disabled { opacity: .6; cursor: progress; }
+.sub.nw, td .nw { white-space: nowrap; }
+.exp-list { display: grid; gap: 10px; margin-top: 6px; }
+.exp-opt { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; background: #fff; border: 1.5px solid var(--line-2); border-radius: 14px; padding: 13px 14px; cursor: pointer; color: var(--ink); transition: border-color .12s, background .12s; }
+.exp-opt:hover:not(:disabled) { border-color: var(--navy-500); background: var(--navy-50); }
+.exp-opt:disabled { opacity: .5; cursor: not-allowed; }
+.exp-opt .dot { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--navy-50); color: var(--navy); flex: none; }
+.exp-opt b { display: block; font-size: 15.5px; color: var(--navy-800); }
+.exp-opt small { display: block; color: var(--muted); font-size: 13px; line-height: 1.4; }
+.exp-opt .cnt { margin-left: auto; font-weight: 700; font-size: 18px; color: var(--navy); background: var(--navy-50); border-radius: 10px; padding: 2px 10px; }
+
 .login { max-width: 420px; margin: 70px auto; text-align: center; }
 .login .lock { width: 64px; height: 64px; border-radius: 20px; margin: 0 auto 14px; display: grid; place-items: center; background: var(--navy-50); color: var(--navy); }
 .login .lock .ic { width: 30px; height: 30px; }
@@ -361,6 +376,7 @@ details.fold > .fold-body { padding: 0 16px 16px; }
 .pdf-info { display: grid; grid-template-columns: 1fr 1fr; gap: 1mm 6mm; margin-bottom: 4mm; font-size: 10.5pt; }
 .pdf-info .full { grid-column: 1 / -1; }
 .pdf-info span { color: #555; }
+.lnk { color: #1d2b8f; text-decoration: underline; text-decoration-color: #9aa6e0; text-underline-offset: 0.6mm; }
 .pdf-status { display: inline-block; padding: 0.4mm 3mm; border-radius: 3mm; font-weight: 700; }
 .pdf-h { font-weight: 700; margin: 1mm 0 1.5mm; font-size: 11pt; color: var(--navy-800); }
 table.pdf-t { border-collapse: collapse; width: 100%; font-size: 9.5pt; }

@@ -125,7 +125,7 @@
         <p>${esc(settings.term || '')} · กำหนดส่งมอบภายใน ${thDate(settings.dueDate)} · ${n(total)} หน่วยรับ ${n(sum(areas.map(a => a.school_count)))} โรงเรียน</p>
         <div class="hero-actions">
           <button class="btn white" id="a-refresh">${ic('refresh')} รีเฟรชข้อมูล</button>
-          <button class="btn gold" id="a-pdf">${ic('download')} รายงาน PDF</button>
+          <button class="btn gold" id="a-pdf">${ic('download')} ส่งออก PDF</button>
           <button class="btn glass" id="a-csv">${ic('sheet')} ส่งออก CSV</button>
           <span class="spacer"></span>
           <button class="btn glass" id="a-logout">${ic('logout')} ออกจากระบบ</button>
@@ -201,10 +201,7 @@
     $app.querySelector('#a-refresh').onclick = e => App.busy(e.currentTarget, 'กำลังโหลด…', async () => { st.data = await Api.admin(getKey()); App.state.init = null; draw(); App.toast('อัปเดตข้อมูลล่าสุดแล้ว', true); });
     $app.querySelector('#a-logout').onclick = () => { setKey(''); st.data = null; login(); };
     $app.querySelector('#a-csv').onclick = csv;
-    $app.querySelector('#a-pdf').onclick = e => App.busy(e.currentTarget, 'กำลังสร้าง PDF…', () => {
-      const parts = [st.type, st.region, st.status && STATUS[st.status].label, st.q && `ค้นหา "${st.q}"`].filter(Boolean);
-      return Pdf.summaryDoc({ areas: filtered(), today, filterLabel: parts.join(' · ') });
-    });
+    $app.querySelector('#a-pdf').onclick = exportMenu;
     list();
   }
 
@@ -218,25 +215,32 @@
     const rows = filtered();
     const el = document.getElementById('a-list');
     el.innerHTML = `<div class="table-wrap scroll-y" style="max-height:720px"><table class="data">
-      <thead><tr><th>ที่</th><th>หน่วยรับ</th><th class="num">รร.</th><th class="num">จัดสรร (ชุด)</th><th>กำหนด</th><th>วันที่รับ</th><th>ผู้ตรวจรับ</th><th class="num">ได้รับจริง</th><th class="num">ขาด</th><th>สถานะ</th>${st.showPin ? '<th>รหัสยืนยัน</th>' : ''}<th></th></tr></thead>
+      <thead><tr><th>ที่</th><th>หน่วยรับ</th><th class="num">รร.</th><th class="num">จัดสรร (ชุด)</th><th>กำหนด</th><th>วันที่รับ</th><th>ผู้ตรวจรับ</th><th class="num">ได้รับจริง</th><th class="num">ขาด</th><th>สถานะ</th>${st.showPin ? '<th>รหัสยืนยัน</th>' : ''}</tr></thead>
       <tbody>${rows.map((a, i) => {
         const r = a.receipt;
         return `<tr><td class="muted">${i + 1}</td>
-          <td><a href="#/area/${encodeURIComponent(a.area_id)}" style="font-weight:600;text-decoration:none">${esc(a.name)}</a><span class="sub">${esc(a.type)} · ${esc(a._prov)} · ${esc(a._reg)}</span></td>
+          <td><a href="#/area/${encodeURIComponent(a.area_id)}" style="font-weight:600;text-decoration:none;white-space:nowrap">${esc(a.name)}</a><span class="sub">${esc(a.type)} · ${esc(a._prov)}</span>
+            <div class="acts">
+              <a class="act" href="#/area/${encodeURIComponent(a.area_id)}">${ic('eye')} ดูรายละเอียด</a>
+              <button class="act" data-pdf="${esc(a.area_id)}" title="${r ? 'ดาวน์โหลดใบตรวจรับ PDF' : 'ดาวน์โหลดใบรายการ PDF (ยังไม่รับ)'}">${ic('download')} PDF</button>
+              ${r ? `<button class="act danger" data-cancel="${esc(a.area_id)}" title="ยกเลิกการบันทึกรับ">${ic('x')} ยกเลิก</button>` : ''}
+            </div></td>
           <td class="num">${n(a.school_count)}</td><td class="num">${n(a._alloc)}</td>
           <td class="nw">${thShort(a.due_date)}</td>
           <td class="nw">${r ? thShort(r.receive_date) : '<span class="muted">–</span>'}</td>
-          <td>${r ? `${esc(r.receiver_name)}<span class="sub">${esc(r.position)}</span><span class="sub">${ic('phone')} ${esc(fmtPhone(r.phone))}</span>` : (a.phone ? `<span class="sub">สำนักงาน ${esc(fmtPhone(a.phone))}</span>` : '<span class="muted">–</span>')}</td>
+          <td>${r ? `${esc(r.receiver_name)}<span class="sub">${esc(r.position)}</span><span class="sub nw">${ic('phone')} ${esc(fmtPhone(r.phone))}</span>` : (a.phone ? `<span class="sub nw">สำนักงาน ${esc(fmtPhone(a.phone))}</span>` : '<span class="muted">–</span>')}</td>
           <td class="num">${a._recv != null ? n(a._recv) : '–'}</td>
           <td class="num" style="${a._short ? 'color:var(--over);font-weight:700' : ''}">${a._short ? n(a._short) : '–'}</td>
           <td>${badge(a._st)}<span class="sub">${statusDetail(a, today)}</span></td>
           ${st.showPin ? `<td>${a.pin ? `<span class="pin">${esc(a.pin)}</span>` : '<span class="muted">–</span>'}</td>` : ''}
-          <td>${r ? `<button class="btn danger sm" data-cancel="${esc(a.area_id)}" title="ยกเลิกการบันทึกรับ">ยกเลิก</button>` : ''}</td></tr>`;
+          </tr>`;
       }).join('') || '<tr><td colspan="12" class="empty">ไม่พบรายการ</td></tr>'}</tbody></table></div>
       <div class="count-note">แสดง ${n(rows.length)} หน่วยรับ · ${n(sum(rows.map(a => a.school_count)))} โรงเรียน · ${n(sum(rows.map(a => a._alloc)))} ชุด</div>`;
+    el.querySelectorAll('[data-pdf]').forEach(b => b.onclick = () =>
+      App.busy(b, '…', async () => Pdf.receiptDoc(await Api.area(b.dataset.pdf))));
     el.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => {
       const a = st.data.areas.find(x => x.area_id === b.dataset.cancel);
-      if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = 'ยืนยันยกเลิก?'; return; }
+      if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = 'กดอีกครั้งเพื่อยืนยันยกเลิก'; return; }
       await App.busy(b, '…', async () => {
         await Api.cancel({ areaId: a.area_id, adminKey: getKey() });
         st.data = await Api.admin(getKey());
@@ -245,6 +249,81 @@
         draw();
       });
     });
+  }
+
+  function filterLabel() {
+    return [st.type, st.region, st.status && STATUS[st.status].label, st.q && `ค้นหา "${st.q}"`].filter(Boolean).join(' · ');
+  }
+
+  /** เมนูส่งออก PDF */
+  function exportMenu() {
+    const { today } = st.data;
+    const rows = filtered();
+    const got = rows.filter(a => a.receipt);
+    const fl = filterLabel();
+    const opt = (k, icon, title, desc, count, disabled) => `<button class="exp-opt" data-k="${k}" ${disabled ? 'disabled' : ''}>
+      <span class="dot">${ic(icon)}</span><span><b>${title}</b><small>${desc}</small></span><span class="cnt">${n(count)}</span></button>`;
+    const m = App.modal({
+      tone: 'ask', icon: 'download', title: 'ส่งออก PDF',
+      lead: fl ? `ใช้ตัวกรองปัจจุบัน: ${esc(fl)}` : 'ข้อมูลทุกหน่วยรับ',
+      body: `<div class="exp-list">
+        ${opt('sum', 'sheet', 'รายงานสรุปสถานะ', 'ตารางสรุปทุกหน่วยตามตัวกรอง · คลิกชื่อใน PDF เพื่อเปิดดูรายละเอียดได้', rows.length, !rows.length)}
+        ${opt('sumgot', 'check', 'รายงานสรุปเฉพาะหน่วยที่รับแล้ว', 'ผู้ตรวจรับ วันที่รับ จำนวนที่ได้รับจริง และที่ขาด', got.length, !got.length)}
+        ${opt('bundle', 'file', 'ใบตรวจรับของหน่วยที่รับแล้ว (รวมไฟล์เดียว)', 'ใบตรวจรับเต็มรูปแบบของแต่ละหน่วย พร้อมรายชื่อโรงเรียนและช่องลงชื่อ', got.length, !got.length)}
+      </div>`,
+      actions: [{ label: 'ปิด', cls: 'ghost' }]
+    });
+    m.querySelectorAll('.exp-opt').forEach(b => b.onclick = () => {
+      const k = b.dataset.k;
+      App.closeModal();
+      if (k === 'sum') return runSummary(rows, 'รายงานสรุปสถานะการส่งมอบสมุดใบงาน DLTV', fl, `รายงานสรุปการส่งมอบใบงาน_${today}.pdf`);
+      if (k === 'sumgot') return runSummary(got, 'รายงานสรุปหน่วยรับที่ตรวจรับแล้ว', ['เฉพาะหน่วยที่รับแล้ว', fl].filter(Boolean).join(' · '), `รายงานหน่วยที่รับแล้ว_${today}.pdf`);
+      return runBundle(got);
+    });
+  }
+
+  async function runSummary(areas, title, label, filename) {
+    App.modal({ tone: 'wait', title: 'กำลังสร้าง PDF…', lead: `${n(areas.length)} หน่วยรับ`, dismiss: false });
+    try {
+      await Pdf.summaryDoc({ areas, today: st.data.today, title, filterLabel: label, filename });
+      App.closeModal();
+      App.toast('ดาวน์โหลด PDF เรียบร้อยแล้ว', true);
+    } catch (e) {
+      App.modal({ tone: 'err', icon: 'alert', title: 'สร้าง PDF ไม่สำเร็จ', lead: esc(e.message), actions: [{ label: 'ปิด' }] });
+    }
+  }
+
+  /** ใบตรวจรับหลายหน่วยรวมเป็นไฟล์เดียว: โหลดรายละเอียดทีละหน่วย แล้วประกอบ PDF */
+  async function runBundle(areas) {
+    let cancelled = false;
+    const m = App.modal({
+      tone: 'wait', title: 'กำลังเตรียมใบตรวจรับ…', lead: 'กำลังโหลดข้อมูล 0 / ' + n(areas.length) + ' หน่วย',
+      body: '<div class="bar" style="margin:6px 0 4px"><i class="b-ok" id="bp" style="width:0%"></i></div><p class="muted small" style="text-align:center;margin:8px 0 0">ใช้เวลาประมาณหน่วยละ 1–3 วินาที กรุณาอย่าปิดหน้านี้</p>',
+      actions: [{ label: 'ยกเลิก', cls: 'ghost', onClick: () => { cancelled = true; } }], dismiss: false
+    });
+    const lead = m.querySelector('.lead'), bar = m.querySelector('#bp');
+    const set = (txt, p) => { lead.textContent = txt; bar.style.width = p + '%'; };
+    try {
+      const list = new Array(areas.length);
+      let done = 0, next = 0;
+      const worker = async () => {
+        while (next < areas.length && !cancelled) {
+          const i = next++;
+          list[i] = await Api.area(areas[i].area_id);
+          done++;
+          set(`กำลังโหลดข้อมูล ${n(done)} / ${n(areas.length)} หน่วย`, (done / areas.length) * 40);
+        }
+      };
+      await Promise.all([worker(), worker(), worker(), worker()]);
+      if (cancelled) return;
+      m.querySelector('h3').textContent = 'กำลังสร้าง PDF…';
+      const pages = await Pdf.receiptsBundle(list, `ใบตรวจรับ_หน่วยที่รับแล้ว_${st.data.today}.pdf`,
+        (k, total, pg) => set(`สร้างใบตรวจรับแล้ว ${n(k)} / ${n(total)} หน่วย (${n(pg)} หน้า)`, 40 + (k / total) * 60));
+      App.closeModal();
+      App.toast(`ดาวน์โหลดใบตรวจรับ ${n(areas.length)} หน่วย (${n(pages)} หน้า) เรียบร้อยแล้ว`, true);
+    } catch (e) {
+      App.modal({ tone: 'err', icon: 'alert', title: 'สร้าง PDF ไม่สำเร็จ', lead: esc(e.message), actions: [{ label: 'ปิด' }] });
+    }
   }
 
   function csv() {

@@ -63,30 +63,71 @@
     await Promise.all(imgs.map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
   }
 
-  async function render(spec, filename) {
-    if (!window.html2pdf) throw new Error('ไลบรารีสร้าง PDF ยังโหลดไม่เสร็จ ลองใหม่อีกครั้ง');
-    const pages = paginate(spec);
-    await waitAssets();
-    const opt = {
-      margin: 0,
-      filename,
-      image: { type: 'jpeg', quality: 0.94 },
-      html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false },
-      jsPDF: { unit: 'mm', format: 'a4', orientation: spec.landscape ? 'landscape' : 'portrait' }
-    };
-    let w = window.html2pdf().set(opt).from(pages[0]).toPdf();
-    for (let i = 1; i < pages.length; i++) {
-      w = w.get('pdf').then(pdf => { pdf.addPage(); }).from(pages[i]).toContainer().toCanvas().toPdf();
-    }
-    await w.save();
-    document.getElementById('pdf-stage').innerHTML = '';
+  /** ลิงก์ในหน้า PDF: องค์ประกอบที่มี data-href จะกลายเป็นลิงก์กดได้ */
+  function addLinks(pdf, page, pageNo, landscape) {
+    const els = page.querySelectorAll('[data-href]');
+    if (!els.length) return;
+    const pr = page.getBoundingClientRect();
+    const k = (landscape ? 297 : 210) / pr.width;
+    pdf.setPage(pageNo);
+    els.forEach(el => {
+      const r = el.getBoundingClientRect();
+      pdf.link((r.left - pr.left) * k, (r.top - pr.top) * k, r.width * k, r.height * k, { url: el.dataset.href });
+    });
   }
+
+  /**
+   * สร้าง PDF จากเอกสารหลายชุด (เช่น ใบตรวจรับหลายหน่วย) รวมเป็นไฟล์เดียว
+   * ประกอบและแปลงทีละชุด เพื่อไม่ให้หน่วยความจำของเบราว์เซอร์เต็ม
+   */
+  async function renderMany(specs, filename, opts) {
+    if (!window.html2pdf) throw new Error('ไลบรารีสร้าง PDF ยังโหลดไม่เสร็จ ลองใหม่อีกครั้ง');
+    opts = opts || {};
+    const landscape = !!specs[0].landscape;
+    const opt = {
+      margin: 0, filename, enableLinks: false,
+      image: { type: 'jpeg', quality: opts.quality || 0.94 },
+      html2canvas: { scale: opts.scale || 2, useCORS: true, backgroundColor: '#ffffff', logging: false },
+      jsPDF: { unit: 'mm', format: 'a4', orientation: landscape ? 'landscape' : 'portrait', compress: true }
+    };
+    let w = null, pageNo = 0;
+    try {
+      for (let si = 0; si < specs.length; si++) {
+        const pages = paginate(specs[si]);
+        await waitAssets();
+        pages.forEach(pg => {
+          w = !w ? window.html2pdf().set(opt).from(pg).toPdf()
+            : w.get('pdf').then(pdf => { pdf.addPage(); }).from(pg).toContainer().toCanvas().toPdf();
+          const no = ++pageNo;
+          w = w.get('pdf').then(pdf => addLinks(pdf, pg, no, landscape));
+        });
+        await w;
+        if (opts.onProgress) opts.onProgress(si + 1, specs.length, pageNo);
+      }
+      await w.save();
+    } finally {
+      document.getElementById('pdf-stage').innerHTML = '';
+    }
+    return pageNo;
+  }
+  const render = (spec, filename, opts) => renderMany([spec], filename, opts);
+  const areaUrl = id => location.href.split('#')[0] + '#/area/' + encodeURIComponent(id);
 
   const printedAt = () => 'พิมพ์จากระบบเมื่อ ' + thDateTime(new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 19));
   const safeName = s => String(s).replace(/[^฀-๿a-zA-Z0-9 ._-]+/g, '').replace(/\s+/g, '_');
 
   /* ---------------- ใบตรวจรับรายหน่วย ---------------- */
   async function receiptDoc(d) {
+    await render(receiptSpec(d), `ใบตรวจรับ_${safeName(d.area.name)}.pdf`);
+  }
+
+  /** ใบตรวจรับหลายหน่วยรวมไฟล์เดียว (list = ผลจาก Api.area ของแต่ละหน่วย) */
+  async function receiptsBundle(list, filename, onProgress) {
+    const big = list.length > 20;
+    return renderMany(list.map(receiptSpec), filename, { onProgress, scale: big ? 1.6 : 2, quality: big ? 0.85 : 0.92 });
+  }
+
+  function receiptSpec(d) {
     const { area, schools, receipt, today } = d;
     const st = statusOf(Object.assign({}, area, { receipt }), today);
     const missing = new Set(receipt ? receipt.missing_codes : []);
@@ -99,9 +140,9 @@
 
     const first = bigHead('ใบตรวจรับสมุดใบงาน DLTV', SUBTITLE) + `
       <div class="pdf-info">
-        <div><span>หน่วยรับ:</span> <b>${esc(area.name)}</b></div>
+        <div><span>หน่วยรับ:</span> <b class="lnk" data-href="${esc(areaUrl(area.area_id))}">${esc(area.name)}</b></div>
         <div><span>ประเภท:</span> ${esc(area.type)}</div>
-        <div class="full"><span>ที่อยู่:</span> ${esc(area.address || '–')}${area.phone ? ` &nbsp; <span>โทร.</span> ${esc(fmtPhone(area.phone))}` : ''}</div>
+        <div class="full"><span>ที่อยู่:</span> ${esc(area.address || '–')}${area.phone ? ` &nbsp; <span style="white-space:nowrap"><span>โทร.</span> ${esc(fmtPhone(area.phone))}</span>` : ''}</div>
         <div><span>จำนวนโรงเรียน:</span> <b>${n(schools.length)}</b> โรงเรียน</div>
         <div><span>กำหนดส่งมอบภายใน:</span> <b>${thDate(area.due_date)}</b></div>
         <div class="full"><span>สถานะ:</span> ${pill(st)}</div>
@@ -150,20 +191,21 @@
           <div class="sig">ลงชื่อ ${dots}<br>( ${dots} )<br>ตำแหน่ง ${dots}<br>โทร. ${dots}</div></div></div>`;
     }
 
-    await render({
+    return {
       first, colgroup, thead, rows, tail,
       next: miniHead('ใบตรวจรับสมุดใบงาน DLTV · ' + area.name, '(ต่อ)'),
-      footLeft: printedAt()
-    }, `ใบตรวจรับ_${safeName(area.name)}.pdf`);
+      footLeft: printedAt() + ' · ' + area.name
+    };
   }
 
   /* ---------------- รายงานสรุปทุกหน่วย ---------------- */
   async function summaryDoc(d) {
     const { areas, today, filterLabel } = d;
+    const title = d.title || 'รายงานสรุปสถานะการส่งมอบสมุดใบงาน DLTV';
     const c = { ontime: 0, late: 0, pending: 0, overdue: 0 };
     areas.forEach(a => c[statusOf(a, today)]++);
     const sets = sum(areas.map(a => sum(a.s)));
-    const first = bigHead('รายงานสรุปสถานะการส่งมอบสมุดใบงาน DLTV', SUBTITLE + (filterLabel ? ' · ' + filterLabel : '')) + `
+    const first = bigHead(title, SUBTITLE + (filterLabel ? ' · ' + filterLabel : '')) + `
       <div class="pdf-kpis">
         <div><span>หน่วยรับทั้งหมด</span><b>${n(areas.length)}</b> <span style="display:inline">· ${n(sets)} ชุด</span></div>
         <div><span>รับแล้ว ตามกำหนด</span><b style="color:#157f3b">${n(c.ontime)}</b></div>
@@ -171,7 +213,7 @@
         <div><span>ยังไม่รับ (ยังไม่ถึงกำหนด)</span><b>${n(c.pending)}</b></div>
         <div><span>ยังไม่รับ (เกินกำหนด)</span><b style="color:#b42318">${n(c.overdue)}</b></div>
       </div>
-      <div style="font-size:9.5pt;margin-bottom:2mm;color:#333">ข้อมูล ณ วันที่ ${thDate(today)}</div>`;
+      <div style="font-size:9.5pt;margin-bottom:2mm;color:#333">ข้อมูล ณ วันที่ ${thDate(today)} · คลิกชื่อหน่วยรับเพื่อเปิดดูรายละเอียดในระบบ</div>`;
     const colgroup = `<colgroup><col style="width:9mm"><col style="width:50mm"><col style="width:11mm"><col style="width:18mm"><col style="width:19mm"><col style="width:19mm"><col><col style="width:24mm"><col style="width:17mm"><col style="width:14mm"><col style="width:33mm"></colgroup>`;
     const thead = `<tr><th>ที่</th><th>หน่วยรับ</th><th>รร.</th><th>จัดสรร (ชุด)</th><th>กำหนดส่ง</th><th>วันที่รับ</th><th>ผู้ตรวจรับ / ตำแหน่ง</th><th>โทรศัพท์</th><th>ได้รับจริง</th><th>ขาด</th><th>สถานะ</th></tr>`;
     const rows = areas.map((a, i) => {
@@ -179,17 +221,17 @@
       const al = allocSets(a);
       const sh = r && r.received ? shortage(al, r.received) : null;
       const shortT = sh ? sum(sh.map(v => Math.max(v, 0))) : (r && r.short_total) || 0;
-      return `<tr><td class="c">${i + 1}</td><td>${esc(a.name)}</td><td class="n">${n(a.school_count)}</td><td class="n">${n(sum(al))}</td>
+      return `<tr><td class="c">${i + 1}</td><td><span class="lnk" data-href="${esc(areaUrl(a.area_id))}">${esc(a.name)}</span></td><td class="n">${n(a.school_count)}</td><td class="n">${n(sum(al))}</td>
         <td class="c">${dmy(a.due_date)}</td><td class="c">${r ? dmy(r.receive_date) : '–'}</td>
         <td>${r && r.receiver_name ? esc(r.receiver_name) + ' / ' + esc(r.position) : ''}</td><td class="c">${r && r.phone ? esc(fmtPhone(r.phone)) : ''}</td>
         <td class="n">${r && r.received ? n(sum(r.received)) : ''}</td><td class="c ${shortT ? 'red' : ''}">${r ? (shortT ? n(shortT) : '–') : ''}</td><td class="c">${pill(st, true)}</td></tr>`;
     });
     await render({
       landscape: true, first, colgroup, thead, rows,
-      next: miniHead('รายงานสรุปสถานะการส่งมอบสมุดใบงาน DLTV', '(ต่อ)'),
+      next: miniHead(title, '(ต่อ)'),
       footLeft: printedAt()
-    }, `รายงานสรุปการส่งมอบใบงาน_${today}.pdf`);
+    }, d.filename || `รายงานสรุปการส่งมอบใบงาน_${today}.pdf`);
   }
 
-  window.Pdf = { receiptDoc, summaryDoc };
+  window.Pdf = { receiptDoc, receiptsBundle, summaryDoc };
 })();
