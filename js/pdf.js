@@ -1,6 +1,7 @@
 /* สร้างเอกสาร PDF (A4) ด้วย html2pdf: ประกอบหน้าทีละหน้า แล้วแปลงเป็น PDF */
 (function () {
-  const { esc, n, sum, thDate, thDateTime, GRADES, STATUS, statusOf, daysBetween } = window.U;
+  const { esc, n, sum, thDate, thDateTime, GRADES, GRADE_FULL, STATUS, statusOf, daysBetween, allocSets, shortage } = window.U;
+  const dmy = v => thDate(v, { day: 'numeric', month: 'short', year: '2-digit' });
   const SUBTITLE = 'สมุดใบงาน ระดับประถมศึกษาปีที่ 1–6 ภาคเรียนที่ 2 ปีการศึกษา 2569';
   const COLORS = {
     ontime: 'background:#e4f5ea;color:#157f3b', late: 'background:#fdf0dc;color:#b45309',
@@ -91,6 +92,10 @@
     const missing = new Set(receipt ? receipt.missing_codes : []);
     const totS = GRADES.map((_, i) => sum(schools.map(s => s.s[i])));
     const totB = GRADES.map((_, i) => sum(schools.map(s => s.b[i])));
+    const alloc = allocSets(area);
+    const recv = receipt && receipt.received;
+    const sh = recv ? shortage(alloc, recv) : null;
+    const shortT = sh ? sum(sh.map(v => Math.max(v, 0))) : 0;
 
     const first = bigHead('ใบตรวจรับสมุดใบงาน DLTV', SUBTITLE) + `
       <div class="pdf-info">
@@ -101,23 +106,26 @@
         <div><span>กำหนดส่งมอบภายใน:</span> <b>${thDate(area.due_date)}</b></div>
         <div class="full"><span>สถานะ:</span> ${pill(st)}</div>
       </div>
-      <table class="pdf-t pdf-grade"><thead><tr><th style="width:34mm">รายการ</th>${GRADES.map(g => `<th>${g}</th>`).join('')}<th>รวม</th></tr></thead>
-        <tbody>
-          <tr><td>นักเรียน (คน)</td>${totS.map(v => `<td class="n">${n(v)}</td>`).join('')}<td class="n"><b>${n(sum(totS))}</b></td></tr>
-          <tr><td>สมุดใบงาน (เล่ม)</td>${totB.map(v => `<td class="n">${n(v)}</td>`).join('')}<td class="n"><b>${n(sum(totB))}</b></td></tr>
+      <div class="pdf-h">ผลการตรวจนับจำนวนชุดรายชั้น</div>
+      <table class="pdf-t pdf-grade pdf-sets" style="table-layout:fixed"><colgroup><col style="width:13mm"><col><col style="width:31mm"><col style="width:24mm"><col style="width:31mm"><col style="width:27mm"></colgroup>
+        <thead><tr><th>ลำดับ</th><th>ระดับชั้น</th><th>ได้รับจัดสรร / ชุด</th><th>จำนวนเล่ม</th><th>ได้รับจริง / ชุด</th><th>ขาด / ชุด</th></tr></thead>
+        <tbody>${GRADES.map((g, i) => `<tr><td class="c">${i + 1}</td><td>${GRADE_FULL[i]}</td><td class="n">${n(alloc[i])} ชุด</td><td class="n">${n(totB[i])}</td>
+          <td class="n">${recv ? n(recv[i]) + ' ชุด' : ''}</td><td class="c ${sh && sh[i] > 0 ? 'red' : ''}">${!sh ? '' : sh[i] > 0 ? n(sh[i]) + ' ชุด' : sh[i] < 0 ? 'เกิน ' + n(-sh[i]) : '–'}</td></tr>`).join('')}
+          <tr class="tot"><td></td><td class="c">รวม</td><td class="n">${n(sum(alloc))} ชุด</td><td class="n">${n(sum(totB))}</td><td class="n">${recv ? n(sum(recv)) + ' ชุด' : ''}</td>
+          <td class="c ${shortT ? 'red' : ''}">${!sh ? '' : shortT ? n(shortT) + ' ชุด' : '–'}</td></tr>
         </tbody></table>
-      <div style="font-weight:700;margin:1mm 0 1.5mm">รายชื่อโรงเรียนและจำนวนสมุดใบงาน (เล่ม)</div>`;
+      <div class="pdf-h">รายชื่อโรงเรียนและจำนวนชุดที่ได้รับจัดสรร</div>`;
 
     const colgroup = `<colgroup><col style="width:7.5mm"><col style="width:20.5mm"><col><col style="width:29mm">${GRADES.map(() => '<col style="width:10mm">').join('')}<col style="width:13mm"><col style="width:12.5mm"></colgroup>`;
-    const thead = `<tr><th>ที่</th><th>รหัส</th><th>โรงเรียน</th><th>อำเภอ / จังหวัด</th>${GRADES.map(g => `<th>${g}</th>`).join('')}<th>รวม</th><th>ตรวจรับ</th></tr>`;
+    const thead = `<tr><th>ที่</th><th>รหัส</th><th>โรงเรียน</th><th>อำเภอ / จังหวัด</th>${GRADES.map(g => `<th>${g}</th>`).join('')}<th>รวมชุด</th><th>ตรวจรับ</th></tr>`;
     const rows = schools.map((s, i) => {
       const miss = missing.has(s.code);
       const chk = receipt ? (miss ? 'ไม่ครบ' : 'ครบ') : '';
       return `<tr class="${miss ? 'miss' : ''}"><td class="c">${i + 1}</td><td class="c">${esc(s.code)}</td><td>${esc(s.name)}</td>
-        <td>${esc(s.amphoe)} / ${esc(s.province)}</td>${s.b.map(v => `<td class="n">${n(v)}</td>`).join('')}
-        <td class="n"><b>${n(sum(s.b))}</b></td><td class="c">${chk}</td></tr>`;
+        <td>${esc(s.amphoe)} / ${esc(s.province)}</td>${s.s.map(v => `<td class="n">${n(v)}</td>`).join('')}
+        <td class="n"><b>${n(sum(s.s))}</b></td><td class="c">${chk}</td></tr>`;
     });
-    rows.push(`<tr class="tot"><td colspan="4" class="c">รวม ${n(schools.length)} โรงเรียน</td>${totB.map(v => `<td class="n">${n(v)}</td>`).join('')}<td class="n">${n(sum(totB))}</td><td></td></tr>`);
+    rows.push(`<tr class="tot"><td colspan="4" class="c">รวม ${n(schools.length)} โรงเรียน</td>${totS.map(v => `<td class="n">${n(v)}</td>`).join('')}<td class="n">${n(sum(totS))}</td><td></td></tr>`);
 
     const dots = '.......................................................';
     let tail;
@@ -127,7 +135,7 @@
         <div class="box"><h4>บันทึกการตรวจรับ</h4>
           <div><span style="color:#555">วันที่รับ:</span> <b>${thDate(receipt.receive_date)}</b></div>
           <div><span style="color:#555">การส่งมอบ:</span> <b>${esc(receipt.timing)}</b>${lateDays}</div>
-          <div><span style="color:#555">ผลการตรวจนับ:</span> <b>${esc(receipt.complete)}</b>${receipt.missing_codes.length ? ` (${receipt.missing_codes.length} โรงเรียนไม่ครบ)` : ''}</div>
+          <div><span style="color:#555">ผลการตรวจนับ:</span> <b>${esc(receipt.complete)}</b>${shortT ? ` · ขาด ${n(shortT)} ชุด` : ''}${receipt.missing_codes.length ? ` · ${receipt.missing_codes.length} โรงเรียนไม่ครบ` : ''}</div>
           <div><span style="color:#555">หมายเหตุ:</span> ${esc(receipt.note || '–')}</div>
           <div style="margin-top:2mm;font-size:9pt;color:#555">เลขอ้างอิง ${esc(receipt.receipt_id)} · บันทึกในระบบ ${thDateTime(receipt.submitted_at)}</div>
         </div>
@@ -154,25 +162,27 @@
     const { areas, today, filterLabel } = d;
     const c = { ontime: 0, late: 0, pending: 0, overdue: 0 };
     areas.forEach(a => c[statusOf(a, today)]++);
-    const books = sum(areas.map(a => sum(a.b)));
+    const sets = sum(areas.map(a => sum(a.s)));
     const first = bigHead('รายงานสรุปสถานะการส่งมอบสมุดใบงาน DLTV', SUBTITLE + (filterLabel ? ' · ' + filterLabel : '')) + `
       <div class="pdf-kpis">
-        <div><span>หน่วยรับทั้งหมด</span><b>${n(areas.length)}</b> <span style="display:inline">· ${n(books)} เล่ม</span></div>
+        <div><span>หน่วยรับทั้งหมด</span><b>${n(areas.length)}</b> <span style="display:inline">· ${n(sets)} ชุด</span></div>
         <div><span>รับแล้ว ตามกำหนด</span><b style="color:#157f3b">${n(c.ontime)}</b></div>
         <div><span>รับแล้ว ล่าช้า</span><b style="color:#b45309">${n(c.late)}</b></div>
         <div><span>ยังไม่รับ (ยังไม่ถึงกำหนด)</span><b>${n(c.pending)}</b></div>
         <div><span>ยังไม่รับ (เกินกำหนด)</span><b style="color:#b42318">${n(c.overdue)}</b></div>
       </div>
       <div style="font-size:9.5pt;margin-bottom:2mm;color:#333">ข้อมูล ณ วันที่ ${thDate(today)}</div>`;
-    const colgroup = `<colgroup><col style="width:9mm"><col style="width:46mm"><col style="width:17mm"><col style="width:11mm"><col style="width:17mm"><col style="width:20mm"><col style="width:20mm"><col><col style="width:24mm"><col style="width:15mm"><col style="width:33mm"></colgroup>`;
-    const thead = `<tr><th>ที่</th><th>หน่วยรับ</th><th>ประเภท</th><th>รร.</th><th>เล่ม</th><th>กำหนดส่ง</th><th>วันที่รับ</th><th>ผู้ตรวจรับ / ตำแหน่ง</th><th>โทรศัพท์</th><th>ตรวจนับ</th><th>สถานะ</th></tr>`;
+    const colgroup = `<colgroup><col style="width:9mm"><col style="width:50mm"><col style="width:11mm"><col style="width:18mm"><col style="width:19mm"><col style="width:19mm"><col><col style="width:24mm"><col style="width:17mm"><col style="width:14mm"><col style="width:33mm"></colgroup>`;
+    const thead = `<tr><th>ที่</th><th>หน่วยรับ</th><th>รร.</th><th>จัดสรร (ชุด)</th><th>กำหนดส่ง</th><th>วันที่รับ</th><th>ผู้ตรวจรับ / ตำแหน่ง</th><th>โทรศัพท์</th><th>ได้รับจริง</th><th>ขาด</th><th>สถานะ</th></tr>`;
     const rows = areas.map((a, i) => {
       const st = statusOf(a, today), r = a.receipt;
-      return `<tr><td class="c">${i + 1}</td><td>${esc(a.name)}</td><td class="c">${esc(a.type)}</td><td class="n">${n(a.school_count)}</td>
-        <td class="n">${n(sum(a.b))}</td><td class="c">${thDate(a.due_date, { day: 'numeric', month: 'short', year: '2-digit' })}</td>
-        <td class="c">${r ? thDate(r.receive_date, { day: 'numeric', month: 'short', year: '2-digit' }) : '–'}</td>
-        <td>${r ? esc(r.receiver_name) + ' / ' + esc(r.position) : ''}</td><td class="c">${r ? esc(r.phone) : ''}</td>
-        <td class="c">${r ? esc(r.complete) : ''}</td><td class="c">${pill(st, true)}</td></tr>`;
+      const al = allocSets(a);
+      const sh = r && r.received ? shortage(al, r.received) : null;
+      const shortT = sh ? sum(sh.map(v => Math.max(v, 0))) : (r && r.short_total) || 0;
+      return `<tr><td class="c">${i + 1}</td><td>${esc(a.name)}</td><td class="n">${n(a.school_count)}</td><td class="n">${n(sum(al))}</td>
+        <td class="c">${dmy(a.due_date)}</td><td class="c">${r ? dmy(r.receive_date) : '–'}</td>
+        <td>${r && r.receiver_name ? esc(r.receiver_name) + ' / ' + esc(r.position) : ''}</td><td class="c">${r && r.phone ? esc(r.phone) : ''}</td>
+        <td class="n">${r && r.received ? n(sum(r.received)) : ''}</td><td class="c ${shortT ? 'red' : ''}">${r ? (shortT ? n(shortT) : '–') : ''}</td><td class="c">${pill(st, true)}</td></tr>`;
     });
     await render({
       landscape: true, first, colgroup, thead, rows,
